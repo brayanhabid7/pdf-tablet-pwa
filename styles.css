@@ -873,6 +873,100 @@ textarea {
   color: var(--text-muted);
 }
 
+/* Modal de compresión */
+.compress-card {
+  max-width: 470px;
+}
+
+.compress-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compress-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+  cursor: pointer;
+}
+
+.compress-option:has(input:checked) {
+  border-color: var(--primary);
+  background: #f0fdfa;
+}
+
+.compress-option input {
+  margin-top: 3px;
+  accent-color: var(--primary);
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.compress-opt-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.compress-opt-body strong {
+  font-size: 14px;
+}
+
+.compress-opt-body small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.compress-note {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--surface-alt);
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+}
+
+.compress-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--surface-alt);
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.compress-result {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f0fdfa;
+  border: 1px solid #99f6e4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.compress-size-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.compress-delta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary-dark);
+}
+
 .text-modal-input:focus {
   outline: 2px solid var(--primary);
   border-color: var(--primary);

@@ -39,6 +39,7 @@
     tabOrganize: $('tab-organize'),
     tabEditor: $('tab-editor'),
     btnInstall: $('btn-install'),
+    btnCompress: $('btn-compress'),
     btnExport: $('btn-export'),
     fileInput: $('file-input'),
 
@@ -104,6 +105,17 @@
     btnCloseTextModal: $('btn-close-text-modal'),
     btnDeleteFromModal: $('btn-delete-from-modal'),
     btnSaveTextModal: $('btn-save-text-modal'),
+
+    compressModal: $('compress-modal'),
+    btnCloseCompressModal: $('btn-close-compress-modal'),
+    btnCancelCompress: $('btn-cancel-compress'),
+    btnRunCompress: $('btn-run-compress'),
+    compressProgress: $('compress-progress'),
+    compressProgressText: $('compress-progress-text'),
+    compressResult: $('compress-result'),
+    compressSizeBefore: $('compress-size-before'),
+    compressSizeAfter: $('compress-size-after'),
+    compressSizeDelta: $('compress-size-delta'),
 
     toast: $('toast'),
     busyOverlay: $('busy-overlay'),
@@ -191,6 +203,7 @@
     const sourceIds = new Set(state.pages.map((p) => p.sourceId));
     el.docStats.textContent = `${sourceIds.size} ${sourceIds.size === 1 ? 'archivo' : 'archivos'} · ${total} ${total === 1 ? 'página' : 'páginas'}`;
     el.btnExport.disabled = total === 0;
+    if (el.btnCompress) el.btnCompress.disabled = total === 0;
     el.btnClearAll.classList.toggle('hidden', total === 0);
   }
 
@@ -1266,31 +1279,109 @@
   }
 
   // =========================================================
-  // EXPORTACIÓN / GUARDAR PDF COMBINADO Y EDITADO
+  // EXPORTACIÓN / GUARDAR Y COMPRIMIR PDF
   // =========================================================
+  function triggerPdfDownload(pdfBytes, prefix = 'documento-pdf') {
+    const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const now = new Date();
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+    a.href = url;
+    a.download = `${prefix}-${stamp}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+    if (bytes >= 1024 * 1024) {
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
   async function exportFinalPdf() {
     if (!state.pages.length) return;
     setBusy(true, 'Generando PDF final...');
 
     try {
       const pdfBytes = await window.PdfEngine.buildMergedPdf(state.pages);
-      const blob = new Blob([pdfBytes], { type: 'application/pdf' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      const now = new Date();
-      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-      a.href = url;
-      a.download = `documento-pdf-${stamp}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      triggerPdfDownload(pdfBytes, 'documento-pdf');
       showToast('PDF guardado correctamente.');
     } catch (err) {
       console.error(err);
       showToast('No se pudo generar el PDF final.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  let compressing = false;
+
+  function openCompressModal() {
+    if (!state.pages.length) return;
+    el.compressProgress.classList.add('hidden');
+    el.compressResult.classList.add('hidden');
+    el.btnRunCompress.disabled = false;
+    el.btnCloseCompressModal.disabled = false;
+    el.btnCancelCompress.disabled = false;
+    el.compressModal.classList.remove('hidden');
+  }
+
+  function closeCompressModal() {
+    if (compressing) return;
+    el.compressModal.classList.add('hidden');
+  }
+
+  async function runCompressPdf() {
+    if (!state.pages.length || compressing) return;
+    const selected = el.compressModal.querySelector('input[name="compress-preset"]:checked');
+    const presetKey = selected ? selected.value : 'medium';
+
+    compressing = true;
+    el.btnRunCompress.disabled = true;
+    el.btnCloseCompressModal.disabled = true;
+    el.btnCancelCompress.disabled = true;
+    el.compressResult.classList.add('hidden');
+    el.compressProgress.classList.remove('hidden');
+    el.compressProgressText.textContent = `Página 1 de ${state.pages.length}...`;
+
+    try {
+      const { bytes, beforeBytes, afterBytes } = await window.PdfEngine.compressPdf(
+        state.pages,
+        presetKey,
+        (cur, total) => {
+          el.compressProgressText.textContent = `Página ${cur} de ${total}...`;
+        }
+      );
+
+      triggerPdfDownload(bytes, 'documento-comprimido');
+
+      el.compressSizeBefore.textContent = formatBytes(beforeBytes);
+      el.compressSizeAfter.textContent = formatBytes(afterBytes);
+      if (beforeBytes > 0) {
+        const pct = Math.round(((beforeBytes - afterBytes) / beforeBytes) * 100);
+        el.compressSizeDelta.textContent =
+          pct >= 0
+            ? `Reducción del ${pct}% (${formatBytes(beforeBytes - afterBytes)} ahorrados)`
+            : `Tamaño resultante +${Math.abs(pct)}% (este PDF ya estaba muy comprimido)`;
+      } else {
+        el.compressSizeDelta.textContent = '';
+      }
+      el.compressResult.classList.remove('hidden');
+      showToast('PDF comprimido y descargado.');
+    } catch (err) {
+      console.error(err);
+      showToast('No se pudo comprimir el PDF.');
+    } finally {
+      compressing = false;
+      el.compressProgress.classList.add('hidden');
+      el.btnRunCompress.disabled = false;
+      el.btnCloseCompressModal.disabled = false;
+      el.btnCancelCompress.disabled = false;
     }
   }
 
@@ -1345,6 +1436,10 @@
     showToast('Espacio de trabajo vaciado.');
   });
 
+  el.btnCompress.addEventListener('click', openCompressModal);
+  el.btnCloseCompressModal.addEventListener('click', closeCompressModal);
+  el.btnCancelCompress.addEventListener('click', closeCompressModal);
+  el.btnRunCompress.addEventListener('click', runCompressPdf);
   el.btnExport.addEventListener('click', exportFinalPdf);
 
   // Herramientas del Editor
@@ -1600,6 +1695,7 @@
   document.addEventListener('keydown', (e) => {
     if (state.mode !== 'editor' || !state.pages.length) return;
     if (!el.textModal.classList.contains('hidden')) return;
+    if (!el.compressModal.classList.contains('hidden')) return;
 
     const target = e.target;
     const tag = target && target.tagName ? target.tagName.toLowerCase() : '';

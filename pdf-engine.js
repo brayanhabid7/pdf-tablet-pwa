@@ -746,9 +746,10 @@
   /**
    * Une todas las páginas en el orden actual y hornea los parches y cuadros de texto.
    */
-  async function buildMergedPdf(pages) {
+  async function buildMergedPdf(pages, options = {}) {
     if (!pages.length) throw new Error('No hay páginas para exportar.');
 
+    const { stripMetadata = false, useObjectStreams = false, onProgress = null } = options;
     const outDoc = await PDFLib.PDFDocument.create();
     const embeddedFonts = new Map();
 
@@ -772,7 +773,12 @@
       return doc;
     }
 
-    for (const item of pages) {
+    for (let idx = 0; idx < pages.length; idx++) {
+      const item = pages[idx];
+      if (onProgress) {
+        onProgress(idx + 1, pages.length);
+        await new Promise((r) => setTimeout(r, 0));
+      }
       const srcDoc = await getPdfLibDoc(item.sourceId);
       const [copiedPage] = await outDoc.copyPages(srcDoc, [item.pageIndex]);
       outDoc.addPage(copiedPage);
@@ -846,8 +852,193 @@
       }
     }
 
+    if (stripMetadata) {
+      outDoc.setTitle('');
+      outDoc.setAuthor('');
+      outDoc.setSubject('');
+      outDoc.setCreator('');
+      outDoc.setProducer('');
+    }
+
     loadedCache.clear();
-    return await outDoc.save();
+    return await outDoc.save({ useObjectStreams: Boolean(useObjectStreams) });
+  }
+
+  const COMPRESS_PRESETS = {
+    lossless: { mode: 'lossless' },
+    low: { mode: 'raster', scale: 1.35, quality: 0.8 },
+    medium: { mode: 'raster', scale: 1.0, quality: 0.6 },
+    high: { mode: 'raster', scale: 0.75, quality: 0.4 }
+  };
+
+  function estimateInputBytes(pages) {
+    const counts = new Map();
+    let hasAnnotations = false;
+    for (const p of pages) {
+      counts.set(p.sourceId, (counts.get(p.sourceId) || 0) + 1);
+      if (p.annotations && p.annotations.length > 0) hasAnnotations = true;
+    }
+    if (counts.size === 1 && !hasAnnotations) {
+      const [srcId, count] = counts.entries().next().value;
+      const src = sources.get(srcId);
+      if (src && count === src.pageCount) return src.bytes.byteLength;
+    }
+    let total = 0;
+    for (const [srcId, count] of counts.entries()) {
+      const src = sources.get(srcId);
+      if (src && src.pageCount > 0) {
+        total += Math.round(src.bytes.byteLength * (count / src.pageCount));
+      }
+    }
+    return total;
+  }
+
+  function drawPageAnnotationsToCanvas(ctx, annotations, canvasW, canvasH, scale) {
+    if (!annotations || !annotations.length) return;
+
+    for (const anno of annotations) {
+      if (anno.type !== 'cover') continue;
+      ctx.fillStyle = anno.color || '#ffffff';
+      ctx.fillRect(anno.nx * canvasW, anno.ny * canvasH, anno.nw * canvasW, anno.nh * canvasH);
+    }
+
+    for (const anno of annotations) {
+      if (anno.type !== 'text') continue;
+      const segments = anno.html
+        ? parseHtmlToSegments(anno.html, Boolean(anno.bold), Boolean(anno.italic))
+        : [{ text: anno.text || '', bold: Boolean(anno.bold), italic: Boolean(anno.italic) }];
+      const plain = segmentsToPlainText(segments);
+      if (!plain.trim()) continue;
+
+      const cssFam = FONT_CSS_MAP[anno.fontFamily || 'times'] || FONT_CSS_MAP.times;
+      const fontPx = Math.max(6, Math.min(72, anno.fontSize || 14)) * scale;
+      const lineHeightPx = fontPx * (anno.lineHeight || 1.2);
+      const startX = anno.nx * canvasW;
+      let cursorY = anno.ny * canvasH + fontPx * 0.88;
+      const maxWidthPx = anno.nw ? Math.max(20, anno.nw * canvasW - 4 * scale) : canvasW - startX - 8 * scale;
+
+      ctx.fillStyle = anno.color || '#111827';
+      ctx.textBaseline = 'alphabetic';
+
+      const setFont = (bold, italic) => {
+        ctx.font = `${italic ? 'italic ' : ''}${bold ? '700 ' : '400 '}${fontPx}px ${cssFam}`;
+      };
+
+      // Tokenizar y envolver respetando estilos en línea
+      const lines = [[]];
+      let curW = 0;
+      for (const seg of segments) {
+        setFont(seg.bold, seg.italic);
+        const parts = (seg.text || '').split(/(\n|[ \t]+)/);
+        for (const part of parts) {
+          if (!part) continue;
+          if (part === '\n') {
+            lines.push([]);
+            curW = 0;
+            continue;
+          }
+          const isSpace = /^[ \t]+$/.test(part);
+          if (isSpace && lines[lines.length - 1].length === 0) continue;
+          const w = ctx.measureText(part).width;
+          if (!isSpace && lines[lines.length - 1].length > 0 && curW + w > maxWidthPx) {
+            lines.push([{ text: part, bold: seg.bold, italic: seg.italic, w }]);
+            curW = w;
+          } else {
+            lines[lines.length - 1].push({ text: part, bold: seg.bold, italic: seg.italic, w });
+            curW += w;
+          }
+        }
+      }
+
+      for (const lineRuns of lines) {
+        let cursorX = startX;
+        for (const run of lineRuns) {
+          setFont(run.bold, run.italic);
+          ctx.fillText(run.text, cursorX, cursorY);
+          cursorX += run.w;
+        }
+        cursorY += lineHeightPx;
+      }
+    }
+  }
+
+  /**
+   * Comprime el PDF secuencialmente (1 página a la vez) reutilizando un único <canvas>
+   * offscreen y liberando cada bitmap antes de cargar la página siguiente.
+   */
+  async function compressPdf(pages, presetKey = 'medium', onProgress = null) {
+    if (!pages.length) throw new Error('No hay páginas para comprimir.');
+    const preset = COMPRESS_PRESETS[presetKey] || COMPRESS_PRESETS.medium;
+    const beforeBytes = estimateInputBytes(pages);
+
+    if (preset.mode === 'lossless') {
+      const bytes = await buildMergedPdf(pages, {
+        stripMetadata: true,
+        useObjectStreams: true,
+        onProgress
+      });
+      return { bytes, beforeBytes, afterBytes: bytes.byteLength };
+    }
+
+    const outDoc = await PDFLib.PDFDocument.create();
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    try {
+      for (let i = 0; i < pages.length; i++) {
+        const item = pages[i];
+        if (onProgress) {
+          onProgress(i + 1, pages.length);
+          await new Promise((r) => setTimeout(r, 0));
+        }
+
+        const src = sources.get(item.sourceId);
+        if (!src) throw new Error('Falta un PDF de origen.');
+
+        const page = await src.pdfjsDoc.getPage(item.pageIndex + 1);
+        const baseVp = page.getViewport({ scale: 1 });
+        const renderVp = page.getViewport({ scale: preset.scale });
+
+        canvas.width = Math.max(1, Math.floor(renderVp.width));
+        canvas.height = Math.max(1, Math.floor(renderVp.height));
+
+        let jpgBytes = null;
+        try {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page.render({ canvasContext: ctx, viewport: renderVp }).promise;
+          drawPageAnnotationsToCanvas(ctx, item.annotations, canvas.width, canvas.height, preset.scale);
+
+          const blob = await new Promise((resolve) => {
+            canvas.toBlob((b) => resolve(b), 'image/jpeg', preset.quality);
+          });
+          if (!blob) throw new Error('No se pudo codificar la página como JPEG.');
+          jpgBytes = new Uint8Array(await blob.arrayBuffer());
+        } finally {
+          canvas.width = 0;
+          canvas.height = 0;
+          try {
+            page.cleanup();
+          } catch (_) {}
+        }
+
+        const jpgImage = await outDoc.embedJpg(jpgBytes);
+        jpgBytes = null;
+        const outPage = outDoc.addPage([baseVp.width, baseVp.height]);
+        outPage.drawImage(jpgImage, {
+          x: 0,
+          y: 0,
+          width: baseVp.width,
+          height: baseVp.height
+        });
+      }
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+
+    const bytes = await outDoc.save({ useObjectStreams: true });
+    return { bytes, beforeBytes, afterBytes: bytes.byteLength };
   }
 
   window.PdfEngine = {
@@ -866,6 +1057,7 @@
     destroyActiveCanvas,
     renderActivePageToStage,
     sampleCanvasColor,
-    buildMergedPdf
+    buildMergedPdf,
+    compressPdf
   };
 })();

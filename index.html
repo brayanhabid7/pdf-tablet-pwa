@@ -38,6 +38,9 @@
         <button id="btn-install" class="btn btn-ghost hidden" type="button" title="Instalar en pantalla de inicio">
           📲 Instalar
         </button>
+        <button id="btn-compress" class="btn btn-ghost" type="button" disabled title="Comprimir y descargar PDF">
+          🗜️ Comprimir
+        </button>
         <button id="btn-export" class="btn btn-primary" type="button" disabled>
           💾 Guardar PDF
         </button>
@@ -243,6 +246,72 @@
         <div class="modal-footer">
           <button id="btn-delete-from-modal" class="btn btn-danger-ghost" type="button">🗑️ Eliminar</button>
           <button id="btn-save-text-modal" class="btn btn-primary" type="button">Listo</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal de compresión ligera de PDF -->
+    <div id="compress-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="compress-modal-title">
+      <div class="modal-card compress-card">
+        <div class="modal-header">
+          <h3 id="compress-modal-title">Comprimir PDF</h3>
+          <button id="btn-close-compress-modal" class="btn btn-icon" type="button" aria-label="Cerrar">✕</button>
+        </div>
+
+        <div class="compress-options" role="radiogroup" aria-label="Nivel de compresión">
+          <label class="compress-option">
+            <input type="radio" name="compress-preset" value="lossless">
+            <div class="compress-opt-body">
+              <strong>Sin pérdida (texto seleccionable)</strong>
+              <small>Elimina metadatos (título, autor, creador) y optimiza flujos del PDF.</small>
+            </div>
+          </label>
+
+          <label class="compress-option">
+            <input type="radio" name="compress-preset" value="low">
+            <div class="compress-opt-body">
+              <strong>Compresión baja (alta calidad)</strong>
+              <small>Escala 1.35 · Calidad JPEG 0.80</small>
+            </div>
+          </label>
+
+          <label class="compress-option">
+            <input type="radio" name="compress-preset" value="medium" checked>
+            <div class="compress-opt-body">
+              <strong>Compresión media (equilibrada)</strong>
+              <small>Escala 1.0 · Calidad JPEG 0.60</small>
+            </div>
+          </label>
+
+          <label class="compress-option">
+            <input type="radio" name="compress-preset" value="high">
+            <div class="compress-opt-body">
+              <strong>Compresión alta (menor tamaño)</strong>
+              <small>Escala 0.75 · Calidad JPEG 0.40</small>
+            </div>
+          </label>
+
+          <p class="compress-note">
+            Nota: En los modos Baja, Media y Alta el texto se aplana como imagen (ideal para escaneos o PDFs con muchas imágenes).
+          </p>
+        </div>
+
+        <div id="compress-progress" class="compress-progress hidden" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <span id="compress-progress-text">Procesando página 1 de 1...</span>
+        </div>
+
+        <div id="compress-result" class="compress-result hidden" aria-live="polite">
+          <div class="compress-size-row">
+            <span>Antes: <strong id="compress-size-before">—</strong></span>
+            <span>Después: <strong id="compress-size-after">—</strong></span>
+          </div>
+          <small id="compress-size-delta" class="compress-delta"></small>
+        </div>
+
+        <div class="modal-footer">
+          <button id="btn-cancel-compress" class="btn btn-ghost" type="button">Cerrar</button>
+          <button id="btn-run-compress" class="btn btn-primary" type="button">🗜️ Comprimir y guardar</button>
         </div>
       </div>
     </div>

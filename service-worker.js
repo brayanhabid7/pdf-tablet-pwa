@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pdf-ligero-pwa-v9';
+const CACHE_NAME = 'pdf-ligero-pwa-v10';
 
 const PRECACHE_ASSETS = [
   './',
