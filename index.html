@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="Herramienta PWA ligera y sin conexión para combinar, organizar y editar texto en PDF en tablets Android.">
+  <title>PDF Ligero · Tablet</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Barra superior compacta -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="" class="brand-icon" width="28" height="28">
+        <div class="brand-text">
+          <span class="brand-title">PDF Ligero</span>
+          <span id="offline-badge" class="offline-badge" title="Estado sin conexión">Listo offline</span>
+        </div>
+      </div>
+
+      <nav class="mode-tabs" role="tablist" aria-label="Funciones principales">
+        <button id="tab-organize" class="tab-btn active" role="tab" aria-selected="true" type="button">
+          <span class="tab-ico" aria-hidden="true">📑</span>
+          <span>Combinar y organizar</span>
+        </button>
+        <button id="tab-editor" class="tab-btn" role="tab" aria-selected="false" type="button">
+          <span class="tab-ico" aria-hidden="true">✏️</span>
+          <span>Editor visual</span>
+        </button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="btn-install" class="btn btn-ghost hidden" type="button" title="Instalar en pantalla de inicio">
+          📲 Instalar
+        </button>
+        <button id="btn-export" class="btn btn-primary" type="button" disabled>
+          💾 Guardar PDF
+        </button>
+      </div>
+    </header>
+
+    <!-- Selector oculto de archivos -->
+    <input id="file-input" type="file" accept="application/pdf,.pdf" multiple hidden>
+
+    <!-- MÓDULO 1: COMBINAR Y ORGANIZAR PDF -->
+    <main id="view-organize" class="view active" role="tabpanel" aria-labelledby="tab-organize">
+      <section class="subbar">
+        <div class="subbar-left">
+          <button id="btn-add-pdfs" class="btn btn-accent" type="button">
+            + Añadir PDF(s)
+          </button>
+          <span id="doc-stats" class="stats-pill">0 archivos · 0 páginas</span>
+        </div>
+
+        <div class="subbar-right">
+          <div id="batch-controls" class="batch-controls hidden" aria-label="Paginación de vista previa">
+            <button id="btn-batch-prev" class="btn btn-icon" type="button" aria-label="Lote anterior">◀</button>
+            <span id="batch-label" class="batch-label">1–18</span>
+            <button id="btn-batch-next" class="btn btn-icon" type="button" aria-label="Siguiente lote">▶</button>
+          </div>
+          <button id="btn-clear-all" class="btn btn-danger-ghost hidden" type="button">
+            🗑️ Vaciar
+          </button>
+        </div>
+      </section>
+
+      <!-- Estado vacío -->
+      <section id="organize-empty" class="empty-state">
+        <button id="btn-empty-upload" class="empty-card" type="button">
+          <div class="empty-icon" aria-hidden="true">📄</div>
+          <h1>Carga tus archivos PDF</h1>
+          <p>Toca aquí para elegir uno o varios PDF desde tu tablet. Podrás reordenar páginas, eliminarlas, editar texto y unir todo en un solo archivo.</p>
+          <span class="empty-cta">Seleccionar archivos PDF</span>
+          <small class="ram-note">100% sin conexión · Optimizado para poca RAM</small>
+        </button>
+      </section>
+
+      <!-- Cuadrícula de miniaturas ligeras (sin <canvas> persistentes) -->
+      <section id="pages-grid" class="pages-grid hidden" aria-label="Páginas cargadas"></section>
+    </main>
+
+    <!-- MÓDULO 2: EDITOR VISUAL WYSIWYG (1 PÁGINA A LA VEZ) -->
+    <main id="view-editor" class="view" role="tabpanel" aria-labelledby="tab-editor" hidden>
+      <!-- Estado vacío del editor -->
+      <section id="editor-empty" class="empty-state">
+        <div class="empty-card static">
+          <div class="empty-icon" aria-hidden="true">✏️</div>
+          <h2>Ningún PDF cargado</h2>
+          <p>Carga primero uno o varios archivos PDF para ver y editar página por página sin consumir memoria extra.</p>
+          <button id="btn-editor-upload" class="btn btn-accent" type="button">+ Añadir PDF(s)</button>
+        </div>
+      </section>
+
+      <!-- Workspace del editor -->
+      <section id="editor-workspace" class="editor-workspace hidden">
+        <!-- Barra de herramientas táctil -->
+        <div class="editor-toolbar">
+          <div class="tool-group" role="group" aria-label="Herramientas de edición">
+            <button id="tool-pan" class="tool-btn active" type="button" data-tool="pan">
+              <span>✋</span><span>Mover</span>
+            </button>
+            <button id="tool-edit-pdf" class="tool-btn" type="button" data-tool="edit-pdf" title="Tocar texto impreso del PDF para taparlo y editarlo">
+              <span>🪄</span><span>Editar texto PDF</span>
+            </button>
+            <button id="tool-text" class="tool-btn" type="button" data-tool="text">
+              <span>T</span><span>Texto</span>
+            </button>
+            <button id="tool-cover" class="tool-btn" type="button" data-tool="cover">
+              <span>▭</span><span>Borrar/Tapar</span>
+            </button>
+          </div>
+
+          <div class="history-group" role="group" aria-label="Historial">
+            <button id="btn-undo" class="btn btn-icon history-btn" type="button" title="Deshacer (Ctrl+Z)" aria-label="Deshacer" disabled>
+              <span>↩</span><span class="btn-label">Deshacer</span>
+            </button>
+            <button id="btn-redo" class="btn btn-icon history-btn" type="button" title="Rehacer (Ctrl+Y)" aria-label="Rehacer" disabled>
+              <span>↪</span><span class="btn-label">Rehacer</span>
+            </button>
+          </div>
+
+          <div class="nav-group" aria-label="Navegación de página">
+            <button id="btn-prev-page" class="btn btn-icon" type="button" aria-label="Página anterior">◀</button>
+            <div class="page-indicator">
+              <span>Pág.</span>
+              <select id="page-select" class="page-select" aria-label="Ir a página"></select>
+              <span id="page-total-label">/ 1</span>
+            </div>
+            <button id="btn-next-page" class="btn btn-icon" type="button" aria-label="Página siguiente">▶</button>
+          </div>
+
+          <div class="zoom-group" aria-label="Zoom">
+            <button id="btn-zoom-out" class="btn btn-icon" type="button" aria-label="Alejar">−</button>
+            <button id="btn-zoom-fit" class="btn btn-ghost zoom-label" type="button" title="Ajustar al ancho">Ajustar</button>
+            <button id="btn-zoom-in" class="btn btn-icon" type="button" aria-label="Acercar">+</button>
+          </div>
+        </div>
+
+        <!-- Barra contextual de propiedades -->
+        <div id="props-bar" class="props-bar">
+          <!-- Propiedades de Texto -->
+          <div id="props-text" class="props-row hidden">
+            <div class="prop-item">
+              <label class="prop-label" for="select-font-family">Fuente</label>
+              <select id="select-font-family" class="font-select" aria-label="Tipo de fuente">
+                <option value="times">Times New Roman</option>
+                <option value="helvetica">Helvetica</option>
+                <option value="courier">Courier</option>
+              </select>
+            </div>
+
+            <div class="prop-item">
+              <span class="prop-label">Tamaño</span>
+              <button id="btn-font-down" class="btn btn-mini" type="button" aria-label="Reducir tamaño">A−</button>
+              <span id="font-size-val" class="prop-value">14 pt</span>
+              <button id="btn-font-up" class="btn btn-mini" type="button" aria-label="Aumentar tamaño">A+</button>
+            </div>
+
+            <button id="btn-font-bold" class="btn btn-mini toggle-btn" type="button" aria-pressed="false" title="Negrita (B)">
+              <strong>B</strong>
+            </button>
+
+            <button id="btn-font-italic" class="btn btn-mini toggle-btn" type="button" aria-pressed="false" title="Cursiva (I)">
+              <em>I</em>
+            </button>
+
+            <div class="prop-item swatches" aria-label="Color de texto">
+              <button class="swatch" data-text-color="#111827" style="background:#111827" type="button" aria-label="Negro"></button>
+              <button class="swatch" data-text-color="#1d4ed8" style="background:#1d4ed8" type="button" aria-label="Azul"></button>
+              <button class="swatch" data-text-color="#dc2626" style="background:#dc2626" type="button" aria-label="Rojo"></button>
+              <button class="swatch" data-text-color="#15803d" style="background:#15803d" type="button" aria-label="Verde"></button>
+              <button class="swatch light" data-text-color="#ffffff" style="background:#ffffff" type="button" aria-label="Blanco"></button>
+              <label class="color-picker-btn" title="Color personalizado">
+                <input id="input-text-color" type="color" value="#111827">
+                <span>🎨</span>
+              </label>
+            </div>
+
+            <div class="prop-actions">
+              <button id="btn-edit-selected-text" class="btn btn-mini btn-accent hidden" type="button">✏️ Escribir</button>
+              <button id="btn-delete-selected" class="btn btn-mini btn-danger hidden" type="button">🗑️</button>
+            </div>
+          </div>
+
+          <!-- Propiedades de Borrar/Tapar -->
+          <div id="props-cover" class="props-row hidden">
+            <div class="prop-item swatches" aria-label="Color de relleno">
+              <span class="prop-label">Fondo</span>
+              <button class="swatch light" data-cover-color="#ffffff" style="background:#ffffff" type="button" aria-label="Blanco"></button>
+              <button class="swatch light" data-cover-color="#faf8f5" style="background:#faf8f5" type="button" aria-label="Crema"></button>
+              <button class="swatch light" data-cover-color="#f1f5f9" style="background:#f1f5f9" type="button" aria-label="Gris claro"></button>
+              <label class="color-picker-btn" title="Color personalizado">
+                <input id="input-cover-color" type="color" value="#ffffff">
+                <span id="cover-color-preview" class="color-dot" style="background:#ffffff"></span>
+              </label>
+            </div>
+
+            <button id="btn-eyedropper" class="btn btn-mini toggle-btn" type="button" aria-pressed="false">
+              💧 Gotero
+            </button>
+
+            <div class="prop-actions">
+              <button id="btn-write-on-cover" class="btn btn-mini btn-accent hidden" type="button">+ Escribir encima</button>
+              <button id="btn-delete-cover" class="btn btn-mini btn-danger hidden" type="button">🗑️</button>
+            </div>
+          </div>
+
+          <!-- Ayuda rápida en modo Mover -->
+          <div id="props-hint" class="props-row">
+            <span id="editor-hint-text" class="hint-text">Desliza para desplazarte. Toca cualquier texto o parche para moverlo o editarlo.</span>
+          </div>
+        </div>
+
+        <!-- Escenario de página única (canvas destruido al cambiar de página) -->
+        <div id="editor-stage-scroll" class="editor-stage-scroll">
+          <div id="page-stage" class="page-stage">
+            <!-- El único <canvas> se inserta aquí dinámicamente y se destruye al cambiar -->
+            <div id="annotation-layer" class="annotation-layer"></div>
+            <div id="draw-preview" class="draw-preview hidden"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Panel flotante para escribir texto rico cómodamente en teclado Android -->
+    <div id="text-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="text-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h3 id="text-modal-title">Editar texto</h3>
+          <button id="btn-close-text-modal" class="btn btn-icon" type="button" aria-label="Cerrar">✕</button>
+        </div>
+        <div class="modal-format-bar" role="group" aria-label="Formato de selección">
+          <button id="btn-modal-bold" class="btn btn-mini toggle-btn" type="button" aria-pressed="false" title="Negrita (selección o todo)"><strong>B</strong></button>
+          <button id="btn-modal-italic" class="btn btn-mini toggle-btn" type="button" aria-pressed="false" title="Cursiva (selección o todo)"><em>I</em></button>
+          <span class="modal-format-hint">Selecciona texto para formato parcial</span>
+        </div>
+        <div id="text-modal-input" class="text-modal-input" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Escribe el texto aquí..."></div>
+        <div class="modal-footer">
+          <button id="btn-delete-from-modal" class="btn btn-danger-ghost" type="button">🗑️ Eliminar</button>
+          <button id="btn-save-text-modal" class="btn btn-primary" type="button">Listo</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Indicador ligero de progreso y notificaciones -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <div id="busy-overlay" class="busy-overlay hidden" aria-live="assertive">
+      <div class="busy-box">
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="busy-text">Procesando...</p>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/pdf.min.js"></script>
+  <script src="./vendor/pdf-lib.min.js"></script>
+  <script src="./pdf-engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
